@@ -87,7 +87,7 @@ export function createProject(domain: Task['domain'], title: string, brief: stri
     deliverables: '完整源项目或相对基线补丁；启动与操作 README；验证日志；关键场景截图/录屏；已知限制与资产来源清单。',
     passThreshold: 70, requirements: reqs, rules,
   };
-  return { id: pid, createdAt: now, updatedAt: now, task, review: emptyReview(), versions: [] };
+  return { id: pid, createdAt: now, updatedAt: now, task, review: emptyReview(), versions: [], runs: [] };
 }
 
 export function demoProject(): Project {

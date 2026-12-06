@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "game-eval-runner"
+version = "2.0.0"
+description = "Automated Unity evaluator, trajectory adapters, dataset exporter, and semantic-layout reference agent for GameEval Studio"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+eval-runner = "runner.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["runner*", "adapters*", "ref_agent*"]

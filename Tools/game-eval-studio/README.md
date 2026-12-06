@@ -8,7 +8,7 @@
 
 账户版新增：管理员邀请与撤销、注册/登录/退出、修改密码、用户停用/启用、个人资料与评测默认参数。题库按账户隔离，跨设备保存使用版本冲突检测；服务端保护冻结快照，旧版 JSON 备份可手动导入。
 
-推荐 **Fastify + Better Auth + PostgreSQL 16**，App/DB 两个容器接服务器现有 Traefik；数据库不发布公网端口。数据库选择、架构、开发启动、Compose、管理员初始化、备份恢复和验收边界见 [账户版设计与部署指南](docs/SERVER-DEPLOYMENT.md)。
+推荐 **Rust（Tokio + Axum + SQLx + Argon2id）+ PostgreSQL 16**，App/DB 两个容器接服务器现有 Traefik；生产容器为最小化 Debian 镜像运行单一 Rust 二进制（不含 Node.js），数据库不发布公网端口。迁移对照见 [PORTING.md](backend/PORTING.md)，数据库选择、架构、开发启动、Compose、管理员初始化、备份恢复和验收边界见 [账户版设计与部署指南](docs/SERVER-DEPLOYMENT.md)。
 
 当前服务器访问方式和实际验收结果见 [部署记录](docs/DEPLOYMENT-REPORT.md)。HTTP、业务服务、数据库及身份认证通过接口分离，后续换技术栈的范围见 [架构说明](docs/ARCHITECTURE.md)。
 

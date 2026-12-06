@@ -23,7 +23,7 @@ services:
     build:
       context: .
       args: { APP_REVISION: '${APP_REVISION:-unknown}' }
-    image: gameeval-studio:1.2.0
+    image: gameeval-studio:2.0.0
     environment:
       NODE_ENV: production
       APP_URL: ${APP_URL:?Set public HTTPS origin}
@@ -31,6 +31,9 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
       DATABASE_URL: postgres://gameeval:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/gameeval
       PORT: 3000
+      STATIC_ROOT: /app/dist
+      LOG_FORMAT: json
+      RUST_LOG: info
     depends_on:
       db: { condition: service_healthy }
     # Loopback supports SSH access/diagnostics; public access uses Traefik HTTPS.

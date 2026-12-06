@@ -22,7 +22,6 @@
   "include": [
     "src",
     "tests/*.ts",
-    "server",
     "vite.config.ts",
     "shared"
   ]

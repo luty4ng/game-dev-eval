@@ -5,25 +5,25 @@
 ```text
 React 页面 → HTTP client → 稳定 /api 协议
                             ↓
-                 transport/fastify.ts
+                 backend/src/http.rs（Axum）
                             ↓
-                 application/services.ts → shared 领域规则与协议
+                 backend/src/application.rs → backend/src/domain.rs
                             ↓
-                 application/ports.ts（接口）
+                 backend/src/ports.rs（trait 接口）
                             ↑
-        infrastructure/postgres + better-auth + tokens
+        backend/src/postgres.rs + backend/src/crypto.rs（SQLx + Argon2id/scrypt）
 ```
 
-`server/app.ts` 是组装入口，负责选择实现与注入依赖，不包含业务决策。HTTP 层处理路由、Cookie 转发、Origin、限流和错误到 HTTP 状态的转换；应用服务处理权限、邀请政策、冲突和冻结保护；SQL、锁、事务、数据库行到 DTO 的转换全部留在 PostgreSQL 适配器。
+`backend/src/lib.rs` 是组装入口，负责连接 PostgreSQL 连接池并注入依赖，不包含业务决策。HTTP 层处理路由、Cookie 签名与转发、Origin 校验、安全响应头、IP 限流、10 MiB 请求体上限和错误到 HTTP 状态的转换；应用服务处理权限、邀请政策、乐观锁冲突和冻结版本保护；SQL、行锁、事务、数据库行到领域类型的转换全部留在 PostgreSQL 适配器。
 
-`shared/model.ts`、`shared/domain.ts`、`shared/preferences.ts` 由浏览器和服务端共同使用，不导入 React、Fastify、pg 或认证库。`src/model.ts` 等仅作为兼容入口重新导出，旧前端调用不受移动影响。`shared/contracts.ts` 定义用户、配置、工作区和邀请的稳定交换结构及输入验证。
+前端共享层 `shared/model.ts`、`shared/domain.ts`、`shared/preferences.ts`、`shared/contracts.ts` 负责浏览器端校验与 OpenAPI 契约生成；Rust 后端在 `backend/src/domain.rs` 实现了同构的强类型模型与严格校验（`#[serde(deny_unknown_fields)]`）。
 
 ## 关键调用链
 
-- 保存：`CloudApp → /api/workspace → createServices.saveWorkspace → WorkspaceRepository.update → PostgreSQL 事务/行锁 → revision+1`。结构校验、冲突规则和历史保护由服务执行；仓库只负责原子更新。
-- 注册：`Login → /api/register → createServices.register → InvitationRepository.consume → IdentityProvider.register`。仓库保证串行消费；应用验证邮箱、有效期和一次性政策；认证适配器建立密码账户。
-- 管理用户：`AccountPanel → /api/admin/users/:id → createServices.setUserStatus → AccountRepository.setDisabled`。管理员权限在业务服务内校验，换 HTTP 框架不会丢失权限检查；停用与删除会话在同一数据库事务内完成。
-- 管理命令：`server/manage.ts → infrastructure/postgres/maintenance.ts`。stdin 验证和命令选择不含 SQL；认证表名、密码格式和运维锁仅在适配器内出现。
+- 保存：`CloudApp → /api/workspace → Services::save_workspace → WorkspaceRepository::update → PostgreSQL 事务/行锁 → revision+1`。结构校验、冲突规则和历史保护由服务执行；仓库只负责原子更新。
+- 注册：`Login → /api/register → Services::register → InvitationRepository::consume → IdentityProvider::register`。仓库通过 `FOR UPDATE` 保证串行消费；应用验证邮箱、有效期和一次性政策；认证适配器使用 Argon2id 建立密码账户。
+- 管理用户：`AccountPanel → /api/admin/users/:id → Services::set_user_status → AccountRepository::set_disabled`。管理员权限在业务服务内校验；停用与删除会话在同一数据库事务内完成。
+- 管理命令：`game-eval-studio-server migrate|admin|reset-password → backend/src/postgres.rs`。stdin 验证（最大 4096 字节）和命令选择位于 CLI 入口；迁移与首次管理员初始化使用 PostgreSQL Advisory Lock 防并发冲突。
 
 ## 如何替换
 

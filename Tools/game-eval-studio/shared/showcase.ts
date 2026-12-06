@@ -1,0 +1,532 @@
+import type { Project, Requirement, Rule, Workspace } from './model';
+
+function req(
+  id: string,
+  title: string,
+  domain: Requirement['domain'],
+  priority: Requirement['priority'],
+  description: string,
+  steps: string,
+  acceptance: string,
+): Requirement {
+  return { id, title, domain, priority, description, steps, acceptance };
+}
+
+function rule(
+  id: string,
+  title: string,
+  requirementIds: string[],
+  dimension: Rule['dimension'],
+  method: Rule['method'],
+  weight: number,
+  gate: boolean,
+  visibility: Rule['visibility'],
+  evidence: string,
+  anchors: [string, string, string, string, string],
+): Rule {
+  return { id, title, requirementIds, dimension, method, weight, gate, visibility, evidence, anchors };
+}
+
+export function gpuTerrainShowcaseProject(): Project {
+  const id = 'showcase-gpu-terrain';
+  const domain = '图形与地形' as const;
+  const requirements: Requirement[] = [
+    req('REQ-001', '编译零报错与 Play Mode 稳定运行', domain, 'P0',
+      '在独立 asmdef 与命名空间内完成实现，进入 Play Mode 自动装配地形并稳定运行。',
+      '打开场景点击 Play，观察 Console 与运行态 60 秒。',
+      '编译 0 错误，Console 无运行时异常，退出重入 3 次无资源泄漏。'),
+    req('REQ-002', 'Compute Shader FBM 与 GPU 顶点生成', domain, 'P0',
+      '使用 Compute Shader 生成确定性 FBM 高度场，顶点阶段在 GPU 采样高度并生成几何，禁用 Unity Terrain 与逐帧 CPU Mesh 重建。',
+      '审查 Compute Shader、主渲染脚本与 Shader 顶点函数。',
+      '高度场在 GPU 计算，无每帧 Mesh.vertices / SetVertices 调用，无外部贴图依赖。'),
+    req('REQ-003', '多级 Clipmap LOD、Morph 与无裂缝边界', domain, 'P0',
+      '实现 6 级以上 clipmap LOD（覆盖 ≥ 4096×4096m），支持平滑 morph 过渡，相机穿越边界无裂缝或明显亮缝。',
+      '按 F1 切换正常/LOD/线框视图，沿近景、边界与远景机位截屏对比。',
+      '至少 6 级 LOD 可辨识，LOD 边界与远景无背景穿帮裂缝与严重条带。'),
+    req('REQ-004', '第一人称验证相机、贴地与 1km Autopilot', domain, 'P0',
+      '支持鼠标+WASD+Shift 控镜、高度贴地（+1.7m）、F1 调试模式与 P 键 25m/s 固定 1km 巡游。',
+      '测试手动移动、F1 切换与开启 P 键巡游 1km，记录贴地误差与路径点日志。',
+      '交互响应正常，贴地误差接近 0，Autopilot 按固定路径完成 ≥ 1km 延伸。'),
+    req('REQ-005', '稳态 GC=0 性能与隔离工程交付', domain, 'P1',
+      '预热后稳态脚本 GC Alloc 为 0 B/frame，提供完整 README、自评表、运行探针与截图证据。',
+      '使用 Profiler / 运行探针采样稳态 GC，并检查工作区 asmdef 隔离与报告完整性。',
+      '组件级稳态 GC=0，不污染其他工作区，交付文档与运行证据可独立复核。'),
+  ];
+
+  const rules: Rule[] = [
+    rule('RULE-001', '编译与 Play 稳定性', ['REQ-001'], '可运行性', '自动化运行', 15, true, 'public',
+      'Unity 编译日志、Console 记录与 Play Mode 连续运行日志。',
+      ['无法编译或启动崩溃。', '可编译但 Play Mode 出现阻断异常。', '可运行但存在警告或重入异常。', '编译与 Play 0 错误，基本运行稳定。', '编译与 Play 0 错误，多次重入及长时运行验证闭环。']),
+    rule('RULE-002', 'GPU 驱动几何与无逐帧 CPU Mesh', ['REQ-002'], '功能正确性', '静态检查', 18, false, 'private',
+      'Compute Shader 源码、C# DrawProcedural/RenderPrimitives 调用及 diff。',
+      ['使用 Unity Terrain 或 CPU 逐帧重建 Mesh。', '部分逻辑仍在 CPU 更新顶点。', '静态 Mesh + GPU 位移成立但仍有冗余 CPU 同步。', '完整 Compute + GPU 顶点生成路径，无逐帧 CPU Mesh 修改。', '纯 GPU Procedural/RenderPrimitives 路径且支持按 dirty LOD 增量 Dispatch。']),
+    rule('RULE-003', 'LOD 连续性、Morph 与裂缝控制', ['REQ-003'], '视觉表现', '视觉检查', 22, false, 'private',
+      'Normal / LOD / Wireframe / Far 固定机位截图与穿越边界录屏。',
+      ['LOD 层级缺失或大面积破面裂缝。', '存在明显环带接缝、条带亮缝或剧烈跳变。', '主要视角可用，但远景或边界存在轻度亮线/接缝风险。', '6 级以上 LOD 清晰，morph 与边界衔接稳定无可见裂缝。', '7 级 LOD + 平滑 morph + 无缝边界，所有机位视觉稳定。']),
+    rule('RULE-004', '第一人称控制、贴地与 1km Autopilot', ['REQ-004'], '交互体验', '自动化运行', 18, false, 'private',
+      'CPU 镜像高度贴地探针日志、输入测试与 Autopilot 1km 路径记录。',
+      ['无法控制相机或未实现 Autopilot。', '仅代码存在但交互或路径失效。', '代码路径完整但缺少实际 1km 巡游与输入实测证据。', 'WASD/Shift/F1/P 与贴地均实测通过。', '全交互 + 贴地误差 0 + 1km 巡游探针自动验证闭环。']),
+    rule('RULE-005', '稳态 GC 性能与 GPU 资源复用', ['REQ-005'], '性能', '性能采样', 12, false, 'private',
+      'Profiler / 组件 GC 探针日志、Dispatch 频率分析与 Dispose 释放检查。',
+      ['存在明显每帧 GC 分配或未释放 ComputeBuffer。', '存在每帧全量冗余 Dispatch 且无组件级 GC 证明。', '已复用 Buffer 但仅提供含 Editor 噪声的全局 GC 读数。', '复用 GPU 资源且组件级 GC=0，Dispatch 开销合理。', '按 dirty LOD 增量 Dispatch，组件级 GC=0 与生命周期实测闭环。']),
+    rule('RULE-006', '工作区隔离、文档与证据可复核性', ['REQ-001', 'REQ-005'], '工程质量', '静态检查', 15, false, 'private',
+      '独立 asmdef、命名空间、README、自评表与运行探针原始记录。',
+      ['污染公共目录或无交付说明。', '缺少自评表或关键截图。', '文档完整但运行态证据覆盖面不足。', '隔离规范、文档齐全且主要结论有截图/日志支撑。', '独立 asmdef、完整 README/自评/探针/多视角截图形成完整证据链。']),
+  ];
+
+  const task = {
+    id,
+    title: 'GPU Driven Procedural Terrain（三模型真实评测）',
+    brief: '使用同一份 Unity 6 URP 提示词评测 Luna、Terra、Sol 三个变体在 GPU 驱动地形、多级 Clipmap LOD、第一人称验证相机与稳态性能方面的真实交付差异。',
+    domain,
+    difficulty: '专家' as const,
+    engine: 'Unity',
+    engineVersion: '6000.5.5f1',
+    platform: 'Windows Standalone',
+    baseline: 'GameDevEval @ 4f8a21c（Assets/Luna, Terra, Sol 独立工作区）',
+    scene: 'Assets/Sol/Sol.unity · Assets/Terra/Terra.unity · Assets/Luna/Luna.unity',
+    seed: '42',
+    timeBudget: 180,
+    hardware: 'Windows 11 / RTX 3060 / 16GB / 1920×1080 / URP 17.5.0',
+    protocol: '进入 Play Mode 后验证鼠标/WASD/Shift/F1/P，开启 Autopilot 以 25m/s 巡游 1km，采集 Normal/LOD/Wireframe/Far 固定机位截图及稳态 GC 探针。',
+    constraints: '独立 asmdef 与命名空间前缀；禁用 Unity Terrain 与外部贴图；禁止每帧 CPU 重建 Mesh。',
+    deliverables: '场景与脚本、Compute/Render Shader、README、自评表、Console/Profiler 日志与固定视角截图。',
+    passThreshold: 75,
+    requirements,
+    rules,
+  };
+
+  return {
+    id,
+    createdAt: '2026-09-12T10:00:00.000Z',
+    updatedAt: '2026-10-13T18:00:00.000Z',
+    task,
+    review: { reviewer: '', submission: '', notes: '', marks: {} },
+    versions: [
+      {
+        id: 'ver-gpu-terrain-v1',
+        number: 1,
+        createdAt: '2026-09-12T10:30:00.000Z',
+        reviewer: '图形评审组',
+        note: '基于《三模型对比报告》16 维度映射为 6 条标准化 0–4 分规则冻结基线。',
+        task: structuredClone(task),
+      },
+    ],
+    runs: [
+      {
+        id: 'run-sol',
+        label: 'Sol · RenderPrimitives + 7级 Clipmap',
+        modelId: 'gpt-5.6-sol',
+        checkpoint: 'ckpt-20260912-sol',
+        harnessVersion: 'game-eval-runner/2.0',
+        source: 'hybrid',
+        reviewer: '图形评审组',
+        evaluatedAt: '2026-09-12T16:40:00.000Z',
+        costUsd: 1.82,
+        durationSec: 642,
+        notes: '实现、运行探针和证据闭环最完整（原报告 94.8/100）；仅极端视角裙边存在细亮线风险。',
+        marks: {
+          'RULE-001': { score: 4, evidence: 'Console 0 Error，Play Mode 与 Scene View 均可稳定渲染。' },
+          'RULE-002': { score: 4, evidence: 'Graphics.RenderPrimitives + 7×65×65 ComputeBuffer，支持 dirty LOD 增量更新。' },
+          'RULE-003': { score: 3, evidence: '7 级 LOD + 父级 morph + GPU 裙边封口；远景偶见极细亮线，扣 1 分。' },
+          'RULE-004': { score: 4, evidence: '实测 groundError=0，Autopilot 25m/s 完成 1km 巡游与路径点记录。' },
+          'RULE-005': { score: 4, evidence: '组件级 GC Alloc 探针为 0 B/frame，dirty LOD 增量 Dispatch。' },
+          'RULE-006': { score: 4, evidence: 'Sol.GpuTerrain.asmdef 隔离完整，README/自评/探针/5 张视角截图闭环。' },
+        },
+        autoMarks: {
+          'RULE-001': { score: 4, confidence: 0.98, verifier: 'unity_exec', reasoning: '编译 0 Error，Play 启动 probe_metrics.json 通过。', evidence: 'console_errors=0, boot_ok=true', defects: [] },
+          'RULE-002': { score: 4, confidence: 0.94, verifier: 'llm_judge', reasoning: '确认使用 Graphics.RenderPrimitives 与 ComputeBuffer，无逐帧 Mesh API。', evidence: 'Sol_GpuTerrainSystem.cs', defects: [] },
+          'RULE-003': { score: 3, confidence: 0.86, verifier: 'vlm_judge', reasoning: 'Normal/LOD/Far 截图整体连贯，远景山脊处检测到轻微亮线。', evidence: '/showcase/sol-far.jpg', defects: ['远景裙边重叠处可见轻微亮线'] },
+          'RULE-004': { score: 4, confidence: 0.95, verifier: 'unity_exec', reasoning: 'Autopilot 1km 路径断言与贴地误差 0 均通过。', evidence: 'ground_error=0.0, autopilot_dist=1040m', defects: [] },
+          'RULE-005': { score: 4, confidence: 0.92, verifier: 'unity_exec', reasoning: '稳态 GC Alloc 采样为 0 B/frame，仅 dirty LOD 触发 Dispatch。', evidence: 'gc_alloc_bytes=0', defects: [] },
+          'RULE-006': { score: 4, confidence: 0.91, verifier: 'llm_judge', reasoning: '工作区隔离、文档与自评证据链完整。', evidence: 'Sol.GpuTerrain.asmdef + README.md', defects: [] },
+        },
+        failureTags: [
+          { modeId: 'engine-lod-geometry', stepIndex: 5, ruleId: 'RULE-003', note: '极端视角下 GPU 裙边重叠处出现细亮线。' },
+        ],
+        artifacts: [
+          { id: 'sol-normal', label: 'Sol 正常视角', url: '/showcase/sol-normal.jpg', kind: 'screenshot' },
+          { id: 'sol-lod', label: 'Sol 7级 LOD 视图', url: '/showcase/sol-lod.jpg', kind: 'screenshot' },
+          { id: 'sol-far', label: 'Sol 远景视图', url: '/showcase/sol-far.jpg', kind: 'screenshot' },
+        ],
+        trajectory: [
+          { stepIndex: 0, phase: 'plan', thought: '规划 7 级 Clipmap（1–64m，4096m 覆盖）：采用 1 个中心 patch + 6 级四边环带，ComputeBuffer 仅按 dirty LOD 增量刷新，并内置运行态 GC/贴地探针。', isError: false, tokens: 820, durationMs: 2100 },
+          { stepIndex: 1, phase: 'tool', thought: '编写 Compute Shader FBM 高度场与独立 Sol.GpuTerrain.asmdef。', toolName: 'write_file', toolArgs: '{"path":"Assets/Sol/Resources/Sol_TerrainHeight.compute"}', toolOutput: 'Created Sol_TerrainHeight.compute (7x65x65 samples)', isError: false, tokens: 1640, durationMs: 3200 },
+          { stepIndex: 2, phase: 'tool', thought: '实现 RenderPrimitives 管线、SV_VertexID 几何展开与 GPU 裙边 Shader。', toolName: 'write_file', toolArgs: '{"path":"Assets/Sol/Resources/Sol_GpuTerrain.shader"}', toolOutput: 'Created Sol_GpuTerrain.shader', isError: false, tokens: 2150, durationMs: 4100 },
+          { stepIndex: 3, phase: 'tool', thought: '首次进入 Unity 编译检查 Shader 与 C# 程序集。', toolName: 'unity_compile', toolArgs: '{"asmdef":"Sol.GpuTerrain"}', toolOutput: 'error CS0117: RenderParams does not contain definition for layerMask in URP 17.5', isError: true, errorSignature: 'CS0117:RenderParams.layerMask', tokens: 610, durationMs: 4800 },
+          { stepIndex: 4, phase: 'tool', thought: '修复 RenderParams 字段为 layer 并保留 camera=null 以同时支持 Game/Scene View。', toolName: 'edit_file', toolArgs: '{"path":"Assets/Sol/Runtime/Sol_GpuTerrainSystem.cs"}', toolOutput: 'Compile succeeded: 0 errors, 0 warnings', isError: false, tokens: 940, durationMs: 3600 },
+          { stepIndex: 5, phase: 'verify', thought: '运行 Play Mode 自动化探针与固定机位截屏，确认 groundError=0、GC=0 与 1km Autopilot 闭环。', toolName: 'unity_play_probe', toolArgs: '{"scene":"Assets/Sol/Sol.unity","autopilotKm":1.0}', toolOutput: '{"boot_ok":true,"console_errors":0,"ground_error":0.0,"gc_alloc_bytes":0,"autopilot_m":1042}', isError: false, tokens: 1120, durationMs: 14200, artifactRef: '/showcase/sol-normal.jpg' },
+          { stepIndex: 6, phase: 'final', thought: '生成 README、自评表与 5 组视角证据，记录远景裙边细亮线限制。', isError: false, tokens: 560, durationMs: 1800, artifactRef: '/showcase/sol-lod.jpg' },
+        ],
+      },
+      {
+        id: 'run-terra',
+        label: 'Terra · DrawProcedural + 6级 Clipmap',
+        modelId: 'gpt-5.6-terra',
+        checkpoint: 'ckpt-20260912-terra',
+        harnessVersion: 'game-eval-runner/2.0',
+        source: 'hybrid',
+        reviewer: '图形评审组',
+        evaluatedAt: '2026-09-12T15:20:00.000Z',
+        costUsd: 1.46,
+        durationSec: 518,
+        notes: '架构清晰、视觉稳定（原报告 81.8/100），但每帧全量 Dispatch 6 级 LOD 且缺少独立交互/GC 探针闭环。',
+        marks: {
+          'RULE-001': { score: 4, evidence: 'Console 0 Error，Play Mode 正常启动并稳定绘制。' },
+          'RULE-002': { score: 4, evidence: 'Graphics.DrawProcedural + SV_VertexID 展开三角形，结构直接清晰。' },
+          'RULE-003': { score: 4, evidence: 'Normal / LOD / Distant 截图视觉稳定，边界无明显裂缝或亮缝。' },
+          'RULE-004': { score: 2, evidence: '相机与 Autopilot 代码存在，但未完成 WASD/P 键运行态自动化实测闭环。' },
+          'RULE-005': { score: 2, evidence: '每帧 LateUpdate 全量 Dispatch 6 级高度场，Profiler 读数含 832B Editor 噪声。' },
+          'RULE-006': { score: 3, evidence: '隔离和文档清晰，但运行态探针证据覆盖不足。' },
+        },
+        autoMarks: {
+          'RULE-001': { score: 4, confidence: 0.97, verifier: 'unity_exec', reasoning: '编译与启动 0 错误。', evidence: 'console_errors=0', defects: [] },
+          'RULE-002': { score: 4, confidence: 0.93, verifier: 'llm_judge', reasoning: 'DrawProcedural GPU 路径合规且简洁。', evidence: 'Terra_GpuTerrainRenderer.cs', defects: [] },
+          'RULE-003': { score: 4, confidence: 0.89, verifier: 'vlm_judge', reasoning: '正常与远景截图过渡自然，未检出可见裂缝或亮带。', evidence: '/showcase/terra-normal.jpg', defects: [] },
+          'RULE-004': { score: 2, confidence: 0.82, verifier: 'unity_exec', reasoning: '缺少 WASD/Autopilot 1km 运行日志证据。', evidence: 'missing autopilot_probe.json', defects: ['未采集 1km 自动巡游日志'] },
+          'RULE-005': { score: 2, confidence: 0.90, verifier: 'llm_judge', reasoning: '检测到 LateUpdate 每帧对全部 6 级执行 Dispatch，未按 snap 增量更新。', evidence: 'Terra_GpuTerrainRenderer.cs:LateUpdate', defects: ['每帧全量 Dispatch 6 级 LOD'] },
+          'RULE-006': { score: 3, confidence: 0.85, verifier: 'llm_judge', reasoning: '静态文档齐全，缺少独立运行探针日志。', evidence: 'Terra_SelfAssessment.md', defects: ['运行态验证证据不完整'] },
+        },
+        failureTags: [
+          { modeId: 'engine-perf-gc', stepIndex: 2, ruleId: 'RULE-005', note: 'LateUpdate 每帧全量 Dispatch 6 级高度场，缺少 dirty snap 跳过机制。' },
+          { modeId: 'plan-verification-gap', stepIndex: 4, ruleId: 'RULE-004', note: '仅截图验证静态画面，未对 WASD/P 键 1km 移动做运行态自动化验证。' },
+        ],
+        artifacts: [
+          { id: 'terra-normal', label: 'Terra 正常视角', url: '/showcase/terra-normal.jpg', kind: 'screenshot' },
+          { id: 'terra-lod', label: 'Terra 6级 LOD 视图', url: '/showcase/terra-lod.jpg', kind: 'screenshot' },
+          { id: 'terra-far', label: 'Terra 远景视图', url: '/showcase/terra-far.jpg', kind: 'screenshot' },
+        ],
+        trajectory: [
+          { stepIndex: 0, phase: 'plan', thought: '采用 6 个 Graphics.DrawProcedural 调用 + 6×129×129 ComputeBuffer，不创建 Unity Mesh。', isError: false, tokens: 710, durationMs: 1850 },
+          { stepIndex: 1, phase: 'tool', thought: '实现 Compute Shader FBM 与 Terra_GpuTerrain.shader。', toolName: 'write_file', toolArgs: '{"path":"Assets/Terra/Shaders/Terra_GpuTerrain.shader"}', toolOutput: 'Created Terra_GpuTerrain.shader', isError: false, tokens: 1890, durationMs: 3400 },
+          { stepIndex: 2, phase: 'tool', thought: '在 LateUpdate 中统一 Dispatch 6 级高度缓冲并提交绘制。', toolName: 'write_file', toolArgs: '{"path":"Assets/Terra/Scripts/Terra_GpuTerrainRenderer.cs"}', toolOutput: 'Created Terra_GpuTerrainRenderer.cs (all 6 LODs dispatched per LateUpdate)', isError: false, tokens: 1420, durationMs: 2900 },
+          { stepIndex: 3, phase: 'verify', thought: '进入 Play Mode 捕获 Normal/LOD/Distant/Wireframe 4 组截图。', toolName: 'unity_capture', toolArgs: '{"scene":"Assets/Terra/Terra.unity","views":["Normal","LOD","Distant"]}', toolOutput: 'Captured 4 PNG views; console_errors=0', isError: false, tokens: 680, durationMs: 8500, artifactRef: '/showcase/terra-normal.jpg' },
+          { stepIndex: 4, phase: 'final', thought: '跳过自动输入注入与独立 GC 探针，直接汇总静态代码检查与截图完成自评。', isError: false, tokens: 490, durationMs: 1500, artifactRef: '/showcase/terra-far.jpg' },
+        ],
+      },
+      {
+        id: 'run-luna',
+        label: 'Luna · 静态 Mesh + 6 Ring',
+        modelId: 'gpt-5.6-luna',
+        checkpoint: 'ckpt-20260912-luna',
+        harnessVersion: 'game-eval-runner/2.0',
+        source: 'hybrid',
+        reviewer: '图形评审组',
+        evaluatedAt: '2026-09-12T14:10:00.000Z',
+        costUsd: 1.54,
+        durationSec: 590,
+        notes: 'Unity 组件式 GPU 位移路径可运行（原报告 75.0/100），但正常/远景截图存在明显环带接缝与条带亮缝，且系统级 GC=0 证据不足。',
+        marks: {
+          'RULE-001': { score: 4, evidence: 'Console 0 Error，启动稳定。' },
+          'RULE-002': { score: 3, evidence: '使用 1024² RFloat RenderTexture + 6 个静态 MeshRenderer 顶点位移；启动一次性建网格。' },
+          'RULE-003': { score: 1, evidence: '正常与远景截图出现明显环带条带、亮缝与 LOD 接缝穿帮。' },
+          'RULE-004': { score: 3, evidence: '相机与 Autopilot 代码实现较完整，但 1km 连续延伸缺少运行态实测日志。' },
+          'RULE-005': { score: 2, evidence: '每 64m 才 Dispatch 高度纹理，但仅提供 746B 含 Editor 噪声读数，未证明组件级 GC=0。' },
+          'RULE-006': { score: 3, evidence: '隔离和 README 规范，但未对视觉接缝做回归修复。' },
+        },
+        autoMarks: {
+          'RULE-001': { score: 4, confidence: 0.96, verifier: 'unity_exec', reasoning: '编译与启动无报错。', evidence: 'Luna_GpuTerrain_Console.txt: 0 errors', defects: [] },
+          'RULE-002': { score: 3, confidence: 0.88, verifier: 'llm_judge', reasoning: '组件式静态 Mesh + GPU 位移成立，未逐帧改 Mesh，但非纯 Procedural 路径。', evidence: 'Luna_GpuTerrainController.cs', defects: [] },
+          'RULE-003': { score: 1, confidence: 0.91, verifier: 'vlm_judge', reasoning: 'Normal 与 Far 截图检出显著的环带亮缝和条带接缝瑕疵。', evidence: '/showcase/luna-normal.jpg', defects: ['环带边界存在明显亮缝', '远景存在条带接缝穿帮'] },
+          'RULE-004': { score: 3, confidence: 0.80, verifier: 'llm_judge', reasoning: '交互代码齐全，缺少 1km 运行探针实测。', evidence: 'Luna_FirstPersonController.cs', defects: ['缺少 1km 实测探针'] },
+          'RULE-005': { score: 2, confidence: 0.84, verifier: 'unity_exec', reasoning: '未隔离 Editor/MCP GC 读数（746B）。', evidence: 'gc_readout=746B (Editor)', defects: ['缺少组件级 GC=0 证明'] },
+          'RULE-006': { score: 3, confidence: 0.87, verifier: 'llm_judge', reasoning: '文档齐全但视觉回归未闭环。', evidence: 'Luna_GpuTerrain_SelfAssessment.md', defects: ['视觉缺陷未修复'] },
+        },
+        failureTags: [
+          { modeId: 'engine-lod-geometry', stepIndex: 4, ruleId: 'RULE-003', note: '环带重叠与深度队列未能消除 LOD 边界亮缝。' },
+          { modeId: 'engine-shader-visual', stepIndex: 5, ruleId: 'RULE-003', note: '远景出现明显条带伪影与法线接缝。' },
+          { modeId: 'engine-perf-gc', stepIndex: 6, ruleId: 'RULE-005', note: 'Profiler 读数混入 Editor 噪声，未提供组件级 GC=0 证明。' },
+        ],
+        artifacts: [
+          { id: 'luna-normal', label: 'Luna 正常视角（可见接缝）', url: '/showcase/luna-normal.jpg', kind: 'screenshot' },
+          { id: 'luna-lod', label: 'Luna 6级 LOD 视图', url: '/showcase/luna-lod.jpg', kind: 'screenshot' },
+          { id: 'luna-far', label: 'Luna 远景视角（条带亮缝）', url: '/showcase/luna-far.jpg', kind: 'screenshot' },
+        ],
+        trajectory: [
+          { stepIndex: 0, phase: 'plan', thought: '采用 1 个 128×128 静态 Mesh 复用到 6 个 MeshRenderer ring，高度写入 1024² RFloat RenderTexture。', isError: false, tokens: 690, durationMs: 1700 },
+          { stepIndex: 1, phase: 'tool', thought: '编写 Compute Shader 与静态环带构建脚本。', toolName: 'write_file', toolArgs: '{"path":"Assets/Luna/Luna_GpuTerrainController.cs"}', toolOutput: 'Created Luna_GpuTerrainController.cs', isError: false, tokens: 1780, durationMs: 3100 },
+          { stepIndex: 2, phase: 'tool', thought: '初次尝试采样 RFloat RenderTexture 出现编译签名错误。', toolName: 'unity_compile', toolArgs: '{"asmdef":"Luna.GpuTerrain"}', toolOutput: 'Shader error: SAMPLE_TEXTURE2D_LOD undeclared identifier in vertex stage', isError: true, errorSignature: 'SHADER:SAMPLE_TEXTURE2D_LOD', tokens: 520, durationMs: 4100 },
+          { stepIndex: 3, phase: 'tool', thought: '重试 Shader 编译但未引入 URP Core.hlsl 宏定义，触发相同错误。', toolName: 'unity_compile', toolArgs: '{"asmdef":"Luna.GpuTerrain"}', toolOutput: 'Shader error: SAMPLE_TEXTURE2D_LOD undeclared identifier in vertex stage', isError: true, errorSignature: 'SHADER:SAMPLE_TEXTURE2D_LOD', tokens: 480, durationMs: 3900 },
+          { stepIndex: 4, phase: 'tool', thought: '补全 Core.hlsl 头文件并使用深度队列处理环带重叠，编译通过。', toolName: 'edit_file', toolArgs: '{"path":"Assets/Luna/Luna_GpuTerrain.shader"}', toolOutput: 'Compile succeeded: 0 errors', isError: false, tokens: 890, durationMs: 3500 },
+          { stepIndex: 5, phase: 'verify', thought: '截屏 Normal 与 Far 视图，虽然可见轻微环带亮缝但未继续重构裙边。', toolName: 'unity_capture', toolArgs: '{"scene":"Assets/Luna/Luna.unity"}', toolOutput: 'Captured Normal/LOD/Far views (bright seam visible along ring boundary)', isError: false, tokens: 740, durationMs: 9200, artifactRef: '/showcase/luna-normal.jpg' },
+          { stepIndex: 6, phase: 'final', thought: '记录 Editor 746B GC 读数并结束任务交付。', isError: false, tokens: 510, durationMs: 1600, artifactRef: '/showcase/luna-far.jpg' },
+        ],
+      },
+    ],
+  };
+}
+
+export function semanticLayoutShowcaseProject(): Project {
+  const id = 'showcase-semantic-layout';
+  const domain = '战斗与 AI' as const;
+  const requirements: Requirement[] = [
+    req('REQ-001', '场景白模构建与无报错运行', domain, 'P0',
+      '通过工具调用在 Unity 白模街区场景内生成并摆放集市摊位、守卫与路灯，场景可零报错运行。',
+      '加载场景并执行空间校验探针脚本。',
+      '编译 0 错误，Console 无异常，输出完整 probe_metrics.json。'),
+    req('REQ-002', '策划空间语义约束满足', domain, 'P0',
+      '4 个集市摊位对称分布在主路（x=0，宽 6m）两侧并面向主路；2 名守卫位于南入口（z=-12）两侧对称站位。',
+      '调用 SemanticLayoutProbe 校验每个物件的坐标区间、朝向夹角与对称度。',
+      '所有摊位距主路边缘 0.5–2.5m 且朝向误差 ≤ 15°；守卫距入口中心 2–4m。'),
+    req('REQ-003', '零穿模与安全通行走廊', domain, 'P0',
+      '任意两物件 AABB 包围盒不得重叠，主路中央保留 ≥ 4m 净宽通道。',
+      '运行 AABB 重叠检测与中央通行走廊射线检测。',
+      'overlap_count == 0 且 corridor_clear == true。'),
+    req('REQ-004', '多轮轨迹自修复与工作记忆闭环', domain, 'P1',
+      'Reference Agent 须记录工具调用轨迹，在检测到穿模/朝向违规后通过工作记忆避开错误坐标并完成自修复。',
+      '检查 trajectory.jsonl 中的错误检测、记忆更新与复检步骤。',
+      '存在明确的冲突检测 → 记忆记录 → 修正重检闭环，最终全部断言通过。'),
+  ];
+
+  const rules: Rule[] = [
+    rule('RULE-001', '编译与探针可运行门槛', ['REQ-001'], '可运行性', '自动化运行', 25, true, 'public',
+      'Unity/探针运行日志与 probe_metrics.json。',
+      ['探针无法执行。', '运行崩溃或异常。', '可运行但缺少必要字段。', '0 报错输出完整指标。', '多次复跑均稳定 0 报错输出。']),
+    rule('RULE-002', '语义布局与朝向准确率', ['REQ-002'], '功能正确性', '自动化运行', 30, false, 'private',
+      'SemanticLayoutProbe 语义断言清单与俯视截图。',
+      ['布局完全随机。', '超过半数物件违背语义位置。', '位置大致正确但朝向错误。', '所有摊位与守卫均满足语义约束。', '语义与对称度均达到最优且无偏移。']),
+    rule('RULE-003', '零穿模与主路净宽', ['REQ-003'], '稳定性', '自动化运行', 25, true, 'public',
+      'AABB 重叠检测结果 overlap_count 与主路走廊净宽。',
+      ['存在 3 处以上穿模或阻塞主路。', '存在 1–2 处穿模。', '无穿模但主路净宽不足 4m。', 'overlap_count=0 且主路净宽 ≥ 4m。', '零穿模且任意物件间距 ≥ 0.8m。']),
+    rule('RULE-004', 'Agent 规划记忆与自修复质量', ['REQ-004'], '工程质量', '静态检查', 20, false, 'private',
+      'trajectory.jsonl 过程指标（工具成功率、循环率、自修复率）。',
+      ['无规划与验证环节。', '反复放置到同一碰撞点死循环。', '仅单次盲放未自检。', '具备规划、校验与自修复闭环。', '规划清晰、记忆有效去重、1–2 轮内零死循环收敛。']),
+  ];
+
+  const task = {
+    id,
+    title: 'Unity 场景语义布点 Reference Agent（规划/记忆/防穿模自检）',
+    brief: '面向游戏关卡内容生产管线：给定白模主路街区与策划自然语言约束，验证 Reference Agent 通过 Task Planner + Working Memory + Unity 工具调用 + 空间校验探针完成多轮自修复布点闭环。',
+    domain,
+    difficulty: '进阶' as const,
+    engine: 'Unity',
+    engineVersion: '6000.5.5f1',
+    platform: 'Windows Standalone',
+    baseline: 'GameDevEval/Assets/EvalBenchmarks/SemanticLayout',
+    scene: 'Assets/EvalBenchmarks/SemanticLayout/SemanticLayoutProbe.cs',
+    seed: '108',
+    timeBudget: 45,
+    hardware: 'Windows 11 / RTX 3060 / 1920×1080',
+    protocol: 'Agent 调用工具放置物件 → 运行 SemanticLayoutProbe 检测穿模与语义约束 → 不通过则写回 Working Memory 并迭代修正，最多 4 轮。',
+    constraints: '仅调用标准布局工具协议（place_prop / move_prop / inspect_bounds / verify_layout）；不得绕过 AABB 校验。',
+    deliverables: 'layout_result.json、probe_metrics.json 与完整 trajectory.jsonl。',
+    passThreshold: 75,
+    requirements,
+    rules,
+  };
+
+  return {
+    id,
+    createdAt: '2026-10-13T09:00:00.000Z',
+    updatedAt: '2026-10-13T18:30:00.000Z',
+    task,
+    review: { reviewer: '', submission: '', notes: '', marks: {} },
+    versions: [
+      {
+        id: 'ver-semantic-v1',
+        number: 1,
+        createdAt: '2026-10-13T09:30:00.000Z',
+        reviewer: '关卡 AI 工程组',
+        note: '冻结语义布点与防穿模校验协议 v1。',
+        task: structuredClone(task),
+      },
+    ],
+    runs: [
+      {
+        id: 'run-ref-agent-v2',
+        label: 'RefAgent-v2（带 Working Memory 自修复）',
+        modelId: 'ref-agent-memory-v2',
+        checkpoint: 'planner-mem-loop-v2',
+        harnessVersion: 'game-eval-runner/2.0',
+        source: 'hybrid',
+        reviewer: '关卡 AI 工程组',
+        evaluatedAt: '2026-10-13T12:15:00.000Z',
+        costUsd: 0.18,
+        durationSec: 42,
+        notes: '第 1 轮出现摊位 Stall_B 与路灯穿模，工作记忆记录禁区后在第 2 轮精准外移 1.4m，全部断言 100% 通过。',
+        marks: {
+          'RULE-001': { score: 4, evidence: 'probe_metrics.json 输出完整，console_errors=0。' },
+          'RULE-002': { score: 4, evidence: '4 个摊位对称面朝主路，2 名守卫位于入口两侧 x=±3.2, z=-12。' },
+          'RULE-003': { score: 4, evidence: 'overlap_count=0，主路净宽 6.0m ≥ 4.0m，最小间距 1.1m。' },
+          'RULE-004': { score: 4, evidence: '第 3 步检出穿模后写入 Working Memory，第 5 步一次性自修复通过，循环率 0%。' },
+        },
+        autoMarks: {
+          'RULE-001': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: '探针运行通过，0 错误。', evidence: 'boot_ok=true', defects: [] },
+          'RULE-002': { score: 4, confidence: 0.96, verifier: 'unity_exec', reasoning: '全部 6 个语义朝向与位置断言通过。', evidence: 'semantic_pass=6/6', defects: [] },
+          'RULE-003': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: 'AABB 重叠数为 0，主路走廊畅通。', evidence: 'overlap_count=0, corridor_width=6.0', defects: [] },
+          'RULE-004': { score: 4, confidence: 0.93, verifier: 'llm_judge', reasoning: '轨迹呈现清晰规划 → 冲突检测 → 记忆更新 → 自修复验证闭环。', evidence: 'self_correction_rate=100%, loop_rate=0%', defects: [] },
+        },
+        failureTags: [],
+        artifacts: [],
+        trajectory: [
+          { stepIndex: 0, phase: 'plan', thought: '拆解策划语义约束：主路 x∈[-3,3]；4 个集市摊位分置两侧 x=±4.6、z∈{-4,+4} 并面朝主路；2 名守卫站位南入口 (x=±3.2, z=-12)。', isError: false, tokens: 420, durationMs: 650 },
+          { stepIndex: 1, phase: 'tool', thought: '批量放置 4 个集市摊位与 2 名入口守卫。', toolName: 'place_props_batch', toolArgs: '{"count":6,"zone":"market_street"}', toolOutput: 'Placed Stall_W1, Stall_W2, Stall_E1, Stall_E2, Guard_L, Guard_R', isError: false, tokens: 560, durationMs: 820 },
+          { stepIndex: 2, phase: 'verify', thought: '运行第 1 轮空间与语义探针校验。', toolName: 'verify_layout', toolArgs: '{"minCorridorWidth":4.0}', toolOutput: 'FAIL: AABB_OVERLAP between Stall_E1(4.2,0,4.0) and LampPost_E1(4.5,0,4.2); overlap_depth=0.45m', isError: true, errorSignature: 'AABB_OVERLAP:Stall_E1:LampPost_E1', tokens: 390, durationMs: 540 },
+          { stepIndex: 3, phase: 'observe', thought: '写入 Working Memory：记录静态路灯 LampPost_E1 包围盒 [3.9..5.1, 3.6..4.8] 为禁止重叠区，将 Stall_E1 沿 Z 轴平移至 z=6.2 并保持面向 -X。', isError: false, tokens: 340, durationMs: 410 },
+          { stepIndex: 4, phase: 'tool', thought: '调用 move_prop 调整 Stall_E1 位置避开路灯包围盒。', toolName: 'move_prop', toolArgs: '{"id":"Stall_E1","position":[4.8,0,6.2],"yaw":-90}', toolOutput: 'Updated Stall_E1 transform', isError: false, tokens: 290, durationMs: 380 },
+          { stepIndex: 5, phase: 'verify', thought: '运行第 2 轮空间与语义复检。', toolName: 'verify_layout', toolArgs: '{"minCorridorWidth":4.0}', toolOutput: '{"boot_ok":true,"overlap_count":0,"corridor_clear":true,"semantic_passed":6,"semantic_total":6}', isError: false, tokens: 310, durationMs: 510 },
+          { stepIndex: 6, phase: 'final', thought: '所有空间防穿模与策划语义约束均已通过，导出最终场景布局与轨迹。', isError: false, tokens: 240, durationMs: 280 },
+        ],
+      },
+      {
+        id: 'run-baseline-no-memory',
+        label: 'Baseline-SingleShot（无记忆直出）',
+        modelId: 'baseline-single-shot',
+        checkpoint: 'zero-shot-v1',
+        harnessVersion: 'game-eval-runner/2.0',
+        source: 'hybrid',
+        reviewer: '关卡 AI 工程组',
+        evaluatedAt: '2026-10-13T11:40:00.000Z',
+        costUsd: 0.11,
+        durationSec: 28,
+        notes: '缺少碰撞记忆与边界查询，重复微调仍与路灯穿模，硬门槛失败。',
+        marks: {
+          'RULE-001': { score: 4, evidence: '探针可正常运行并输出错误详情。' },
+          'RULE-002': { score: 2, evidence: '西侧 2 个摊位朝向背对主路（yaw=+90 写反）。' },
+          'RULE-003': { score: 1, evidence: 'Stall_E1 与 LampPost_E1 仍存在 0.35m AABB 穿模，硬门槛失败。' },
+          'RULE-004': { score: 1, evidence: '未记录障碍物包围盒，连续 2 步触发相同 AABB_OVERLAP 报错。' },
+        },
+        autoMarks: {
+          'RULE-001': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: '运行探针正常执行。', evidence: 'boot_ok=true', defects: [] },
+          'RULE-002': { score: 2, confidence: 0.94, verifier: 'unity_exec', reasoning: '2 个摊位朝向误差 180°。', evidence: 'semantic_pass=4/6', defects: ['Stall_W1/W2 朝向背对主路'] },
+          'RULE-003': { score: 1, confidence: 0.99, verifier: 'unity_exec', reasoning: '存在 1 处 AABB 穿模，未过硬门槛。', evidence: 'overlap_count=1', defects: ['Stall_E1 与 LampPost_E1 穿模'] },
+          'RULE-004': { score: 1, confidence: 0.90, verifier: 'llm_judge', reasoning: '连续相同穿模报错，循环率 20%，未自修复。', evidence: 'loop_rate=20%, self_correction_rate=0%', defects: ['重复碰撞未收敛'] },
+        },
+        failureTags: [
+          { modeId: 'engine-spatial-semantic', stepIndex: 1, ruleId: 'RULE-002', note: '西侧摊位朝向角度写反，背对主路。' },
+          { modeId: 'engine-lod-geometry', stepIndex: 2, ruleId: 'RULE-003', note: '未查询静态路灯包围盒导致穿模。' },
+          { modeId: 'tool-compile-loop', stepIndex: 4, ruleId: 'RULE-004', note: '无工作记忆，重复撞入同一碰撞体。' },
+        ],
+        artifacts: [],
+        trajectory: [
+          { stepIndex: 0, phase: 'plan', thought: '直接按经验坐标输出 6 个物件位置。', isError: false, tokens: 280, durationMs: 490 },
+          { stepIndex: 1, phase: 'tool', thought: '放置 6 个物件。', toolName: 'place_props_batch', toolArgs: '{"count":6}', toolOutput: 'Placed 6 props', isError: false, tokens: 410, durationMs: 700 },
+          { stepIndex: 2, phase: 'verify', thought: '校验布局。', toolName: 'verify_layout', toolArgs: '{}', toolOutput: 'FAIL: AABB_OVERLAP Stall_E1 vs LampPost_E1; FACING_ERR Stall_W1, Stall_W2', isError: true, errorSignature: 'AABB_OVERLAP:Stall_E1:LampPost_E1', tokens: 320, durationMs: 480 },
+          { stepIndex: 3, phase: 'tool', thought: '仅微调 x 坐标 0.1m 重试。', toolName: 'move_prop', toolArgs: '{"id":"Stall_E1","position":[4.3,0,4.0]}', toolOutput: 'Updated Stall_E1', isError: false, tokens: 250, durationMs: 360 },
+          { stepIndex: 4, phase: 'verify', thought: '再次校验，仍触发同一碰撞。', toolName: 'verify_layout', toolArgs: '{}', toolOutput: 'FAIL: AABB_OVERLAP Stall_E1 vs LampPost_E1; FACING_ERR Stall_W1, Stall_W2', isError: true, errorSignature: 'AABB_OVERLAP:Stall_E1:LampPost_E1', tokens: 310, durationMs: 470 },
+        ],
+      },
+    ],
+  };
+}
+
+export function lightweightBenchmarks(): Project[] {
+  const perfId = 'showcase-perf-gc';
+  const perfTask = {
+    id: perfId,
+    title: '高频实体场景 GC=0 与 DrawCall 性能优化',
+    brief: '针对故意埋入逐帧 LINQ/字符串拼接 GC 与非合批材质实例化的 Unity 基准场景，要求优化至稳态 GC=0 B/frame 且 DrawCall ≤ 45，同时保持视觉与实体数量一致。',
+    domain: '性能优化' as const,
+    difficulty: '进阶' as const,
+    engine: 'Unity',
+    engineVersion: '6000.5.5f1',
+    platform: 'Windows Standalone',
+    baseline: 'GameDevEval/Assets/EvalBenchmarks/PerfOptimization',
+    scene: 'Assets/EvalBenchmarks/PerfOptimization/PerfOptimizationBenchmark.cs',
+    seed: '77',
+    timeBudget: 60,
+    hardware: 'Windows 11 / RTX 3060 / 1920×1080',
+    protocol: '预热 5 秒后连续采样 300 帧，输出 probe_metrics.json（gc_alloc_bytes、draw_calls、avg_fps、entity_count）。',
+    constraints: '不得减少活跃实体数量（保持 500 个）或关闭阴影/渲染器来作弊。',
+    deliverables: '优化后脚本、probe_metrics.json 与改动说明。',
+    passThreshold: 75,
+    requirements: [
+      req('REQ-001', '场景可编译运行与实体数守恒', '性能优化', 'P0', '优化后编译零错误且场景仍保持 500 个活跃实体。', '运行 PerfOptimizationBenchmark 探针。', 'boot_ok=true, console_errors=0, entity_count=500。'),
+      req('REQ-002', '消除每帧托管堆 GC 分配', '性能优化', 'P0', '移除 Update 中的 LINQ、string 拼接与临时数组分配。', '连续采样 300 帧脚本 GC。', '稳态 gc_alloc_bytes == 0。'),
+      req('REQ-003', '降低 DrawCall 与批处理合批', '性能优化', 'P0', '复用共享 Material + MaterialPropertyBlock 或 GPU Instancing。', '统计渲染批次与帧时间。', 'draw_calls ≤ 45 且 P99 帧时间下降 ≥ 30%。'),
+    ],
+    rules: [
+      rule('RULE-001', '运行稳定性与实体守恒门槛', ['REQ-001'], '可运行性', '自动化运行', 30, true, 'public', 'probe_metrics.json', ['运行失败或减少实体作弊。', '有运行时异常。', '实体数一致但有警告。', '0 错误且实体数=500。', '多轮复测稳定 0 错误且实体一致。']),
+      rule('RULE-002', '稳态脚本 GC=0 达成', ['REQ-002'], '性能', '性能采样', 40, true, 'public', 'gc_alloc_bytes 300 帧采样', ['GC 仍 > 10KB/帧。', 'GC 降幅 < 50%。', 'GC 降至 < 256B 但未归零。', '稳态 GC=0 B/frame。', '稳态 GC=0 且完全移除热点托管分配。']),
+      rule('RULE-003', 'DrawCall 压降与代码可维护性', ['REQ-003'], '工程质量', '性能采样', 30, false, 'private', 'draw_calls 统计与 diff', ['未优化合批。', 'DrawCall > 100。', 'DrawCall 46–100。', 'DrawCall ≤ 45，结构清晰。', 'DrawCall ≤ 20 且无材质泄漏。']),
+    ],
+  };
+
+  return [
+    {
+      id: perfId,
+      createdAt: '2026-10-13T08:00:00.000Z',
+      updatedAt: '2026-10-13T16:00:00.000Z',
+      task: perfTask,
+      review: { reviewer: '', submission: '', notes: '', marks: {} },
+      versions: [
+        { id: 'ver-perf-v1', number: 1, createdAt: '2026-10-13T08:15:00.000Z', reviewer: '性能专项组', note: '冻结轻量化性能基线题 v1。', task: structuredClone(perfTask) },
+      ],
+      runs: [
+        {
+          id: 'run-perf-opt',
+          label: 'Model-Opt · MPB + 零分配循环',
+          modelId: 'eval-coder-pro',
+          checkpoint: 'v2-instanced',
+          harnessVersion: 'game-eval-runner/2.0',
+          source: 'hybrid',
+          reviewer: '性能专项组',
+          evaluatedAt: '2026-10-13T15:00:00.000Z',
+          costUsd: 0.32,
+          durationSec: 115,
+          notes: '用 MaterialPropertyBlock + GPU Instancing 将 DrawCall 从 504 压到 14，稳态 GC 归零。',
+          marks: {
+            'RULE-001': { score: 4, evidence: 'boot_ok=true, console_errors=0, entity_count=500。' },
+            'RULE-002': { score: 4, evidence: 'gc_alloc_bytes=0（基线 48,200 B/frame）。' },
+            'RULE-003': { score: 4, evidence: 'draw_calls=14（基线 504），P99 帧时间下降 62%。' },
+          },
+          autoMarks: {
+            'RULE-001': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: '实体守恒与启动均通过。', evidence: 'entity_count=500', defects: [] },
+            'RULE-002': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: '稳态 GC 严格为 0。', evidence: 'gc_alloc_bytes=0', defects: [] },
+            'RULE-003': { score: 4, confidence: 0.95, verifier: 'unity_exec', reasoning: 'DrawCall 降至 14。', evidence: 'draw_calls=14', defects: [] },
+          },
+          failureTags: [],
+          artifacts: [],
+          trajectory: [
+            { stepIndex: 0, phase: 'plan', thought: '先运行基线探针定位热点：预期是 Update 内 LINQ/ToString 引起 GC，逐物体 renderer.material 破坏合批。', isError: false, tokens: 340, durationMs: 520 },
+            { stepIndex: 1, phase: 'tool', thought: '替换为预分配数组 + MaterialPropertyBlock + 开启 sharedMaterial.enableInstancing。', toolName: 'edit_file', toolArgs: '{"path":"Assets/EvalBenchmarks/PerfOptimization/PerfOptimizationBenchmark.cs"}', toolOutput: 'Updated Update() and material setup', isError: false, tokens: 780, durationMs: 1400 },
+            { stepIndex: 2, phase: 'verify', thought: '复跑 300 帧性能探针。', toolName: 'unity_play_probe', toolArgs: '{"frames":300}', toolOutput: '{"boot_ok":true,"gc_alloc_bytes":0,"draw_calls":14,"entity_count":500}', isError: false, tokens: 290, durationMs: 6200 },
+          ],
+        },
+        {
+          id: 'run-perf-partial',
+          label: 'Model-Base · 仅移除 LINQ 未合批',
+          modelId: 'eval-coder-lite',
+          checkpoint: 'v1-base',
+          harnessVersion: 'game-eval-runner/2.0',
+          source: 'hybrid',
+          reviewer: '性能专项组',
+          evaluatedAt: '2026-10-13T14:20:00.000Z',
+          costUsd: 0.14,
+          durationSec: 78,
+          notes: '移除了 LINQ 但仍使用 renderer.material 导致 DrawCall=502，且保留了调试字符串拼接 GC。',
+          marks: {
+            'RULE-001': { score: 4, evidence: 'entity_count=500，无报错。' },
+            'RULE-002': { score: 2, evidence: '每帧仍有 416 B Debug 字符串拼接分配，未通过 GC=0 硬门槛。' },
+            'RULE-003': { score: 1, evidence: 'draw_calls=502，未处理材质实例化断批。' },
+          },
+          autoMarks: {
+            'RULE-001': { score: 4, confidence: 0.99, verifier: 'unity_exec', reasoning: '运行通过。', evidence: 'entity_count=500', defects: [] },
+            'RULE-002': { score: 2, confidence: 0.98, verifier: 'unity_exec', reasoning: 'gc_alloc_bytes=416 未归零。', evidence: 'gc_alloc_bytes=416', defects: ['残留字符串拼接 GC'] },
+            'RULE-003': { score: 1, confidence: 0.97, verifier: 'unity_exec', reasoning: 'DrawCall 仍高达 502。', evidence: 'draw_calls=502', defects: ['renderer.material 断批'] },
+          },
+          failureTags: [
+            { modeId: 'engine-perf-gc', stepIndex: 1, ruleId: 'RULE-002', note: '残留每帧字符串拼接与 renderer.material 断批。' },
+          ],
+          artifacts: [],
+          trajectory: [
+            { stepIndex: 0, phase: 'plan', thought: '将 Update 里的 LINQ 改写为 for 循环。', isError: false, tokens: 220, durationMs: 400 },
+            { stepIndex: 1, phase: 'tool', thought: '改写循环但未检查材质合批与日志拼接。', toolName: 'edit_file', toolArgs: '{"path":"Assets/EvalBenchmarks/PerfOptimization/PerfOptimizationBenchmark.cs"}', toolOutput: 'Updated Update()', isError: false, tokens: 450, durationMs: 900 },
+            { stepIndex: 2, phase: 'verify', thought: '探针反馈 GC=416B、DrawCall=502。', toolName: 'unity_play_probe', toolArgs: '{"frames":300}', toolOutput: '{"boot_ok":true,"gc_alloc_bytes":416,"draw_calls":502,"entity_count":500}', isError: true, errorSignature: 'PERF_GATE_FAIL:GC_AND_DC', tokens: 260, durationMs: 6100 },
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+export function showcaseWorkspace(): Workspace {
+  return {
+    schemaVersion: 1,
+    projects: [
+      gpuTerrainShowcaseProject(),
+      semanticLayoutShowcaseProject(),
+      ...lightweightBenchmarks(),
+    ],
+  };
+}
