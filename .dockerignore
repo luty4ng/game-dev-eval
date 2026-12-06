@@ -1,0 +1,16 @@
+node_modules
+dist
+test-results
+docs
+tests
+eval-runner
+.env
+.env.*
+*.log
+.git
+backend/target
+Ref
+output
+tmp
+.agents
+Tools

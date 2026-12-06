@@ -1,0 +1,43 @@
+{
+  "name": "game-eval-studio",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
+    "test": "vitest run tests",
+    "typecheck": "tsc --noEmit",
+    "dev:client": "vite --mode server --host 127.0.0.1 --port 5173 --strictPort",
+    "dev:api": "cargo run --manifest-path backend/Cargo.toml -- serve",
+    "build:server": "tsc --noEmit && vite build --mode server",
+    "build:api": "cargo build --manifest-path backend/Cargo.toml --release",
+    "start": "cargo run --manifest-path backend/Cargo.toml --release -- serve",
+    "db:migrate": "cargo run --manifest-path backend/Cargo.toml -- migrate",
+    "admin:init": "cargo run --manifest-path backend/Cargo.toml -- admin",
+    "password:reset": "cargo run --manifest-path backend/Cargo.toml -- reset-password",
+    "test:server": "node scripts/test-postgres-rust.mjs",
+    "schema:api": "tsx scripts/api-schema.ts"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "embedded-postgres": "16.14.0-beta.17",
+    "tsx": "4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.4"
+  }
+}
